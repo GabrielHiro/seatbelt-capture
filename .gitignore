@@ -1,0 +1,8 @@
+# Configuração local com credenciais reais — nunca commitar
+.env
+
+# Binário compilado
+/seatbelt-capture
+
+# Frames capturados localmente
+/captures/

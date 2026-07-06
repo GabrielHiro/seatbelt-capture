@@ -106,6 +106,9 @@ func (c *Capturer) capturarFrame(ctx context.Context) error {
 	// -rtsp_transport tcp: mais confiável que UDP em redes com NAT/perda de pacotes
 	// -frames:v 1: extrai apenas um frame da stream
 	// -q:v 2: qualidade JPEG alta (escala do ffmpeg vai de 2 a 31, menor é melhor)
+	// -f image2: força o muxer JPEG explicitamente, já que o nome do arquivo
+	// temporário termina em ".tmp" (não ".jpg"), o que impede o ffmpeg de
+	// deduzir o formato de saída pela extensão.
 	cmd := exec.CommandContext(ctxCmd, "ffmpeg",
 		"-y",
 		"-loglevel", "error",
@@ -113,6 +116,7 @@ func (c *Capturer) capturarFrame(ctx context.Context) error {
 		"-i", c.cfg.RTSPURL,
 		"-frames:v", "1",
 		"-q:v", "2",
+		"-f", "image2",
 		caminhoTemp,
 	)
 

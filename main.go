@@ -21,6 +21,7 @@ import (
 	"seatbelt-capture/config"
 	"seatbelt-capture/health"
 	"seatbelt-capture/storage"
+	"seatbelt-capture/stream"
 )
 
 func main() {
@@ -61,6 +62,7 @@ func main() {
 	defer stop()
 
 	capturador := capture.New(cfg, logger)
+	streamer := stream.New(cfg, logger)
 
 	var wg sync.WaitGroup
 
@@ -76,7 +78,8 @@ func main() {
 		storage.RunCleanupLoop(ctx, cfg, logger)
 	}()
 
-	servidorHealth := health.NovoServidor(cfg.HealthPort, capturador, logger)
+	servidorHealth := health.NovoServidor(cfg.HealthPort, capturador,
+		http.HandlerFunc(streamer.ServeHTTP), http.HandlerFunc(streamer.ServeHTTPVisualizacao), logger)
 	wg.Add(1)
 	go func() {
 		defer wg.Done()

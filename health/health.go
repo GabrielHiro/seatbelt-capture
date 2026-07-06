@@ -14,9 +14,9 @@ type StreamChecker interface {
 	IsHealthy() bool
 }
 
-// NovoServidor cria (mas não inicia) o servidor HTTP de healthcheck na porta informada.
-// O chamador é responsável por chamar ListenAndServe/Shutdown.
-func NovoServidor(porta int, checker StreamChecker, logger *slog.Logger) *http.Server {
+// NovoServidor cria (mas não inicia) o servidor HTTP de healthcheck e stream ao
+// vivo na porta informada. O chamador é responsável por chamar ListenAndServe/Shutdown.
+func NovoServidor(porta int, checker StreamChecker, streamer http.Handler, visualizador http.Handler, logger *slog.Logger) *http.Server {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -28,6 +28,9 @@ func NovoServidor(porta int, checker StreamChecker, logger *slog.Logger) *http.S
 		w.WriteHeader(http.StatusServiceUnavailable)
 		_, _ = w.Write([]byte("stream RTSP desconectada"))
 	})
+
+	mux.Handle("/stream", streamer)
+	mux.Handle("/live", visualizador)
 
 	return &http.Server{
 		Addr:              fmt.Sprintf(":%d", porta),

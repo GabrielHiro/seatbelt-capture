@@ -7,6 +7,8 @@ Este serviço tem uma responsabilidade única: conectar-se à câmera, extrair s
 JPEG em intervalos regulares e salvá-los em disco, aplicando limpeza automática por
 retenção. Ele **não** processa, analisa ou envia as imagens — um serviço externo
 (de terceiros, responsável pela detecção via IA) é quem consome os arquivos gerados.
+Adicionalmente, expõe um endpoint HTTP com o stream ao vivo da câmera, para
+visualização/diagnóstico humano (não é consumido pelo serviço de detecção).
 
 ## Arquitetura
 
@@ -16,14 +18,15 @@ seatbelt-capture/
 ├── config/config.go      # leitura e validação do arquivo config.json
 ├── capture/capture.go    # laço de captura RTSP via ffmpeg + reconexão com backoff
 ├── storage/storage.go    # limpeza automática de arquivos expirados (retenção)
-├── health/health.go      # servidor HTTP com o endpoint /healthz
+├── health/health.go      # servidor HTTP com os endpoints /healthz, /stream e /live
+├── stream/stream.go      # stream MJPEG ao vivo via ffmpeg persistente compartilhado
 ├── go.mod
 ├── Makefile              # build, run, test, docker-build, docker-run, etc.
 ├── config.json.example   # modelo de configuração (copie para config.json)
 └── Dockerfile
 ```
 
-O serviço sobe três goroutines concorrentes, todas encerradas de forma limpa ao
+O serviço sobe quatro goroutines concorrentes, todas encerradas de forma limpa ao
 receber `SIGINT`/`SIGTERM`:
 
 1. **Captura** — a cada `capture_interval_sec`, invoca o `ffmpeg` para extrair um
@@ -34,6 +37,9 @@ receber `SIGINT`/`SIGTERM`:
    arquivos `capture_*.jpg` mais antigos que `retention_hours`.
 3. **Healthcheck HTTP** — expõe `GET /healthz`, retornando `200 OK` se a última
    captura foi bem-sucedida ou `503 Service Unavailable` caso contrário.
+4. **Stream ao vivo HTTP** — expõe `GET /stream` (MJPEG bruto) e `GET /live`
+   (página HTML com `<img>` apontando para `/stream`), sob demanda (ver seção
+   [Stream ao vivo](#stream-ao-vivo-http)).
 
 ## Por que FFmpeg via `exec` (sem CGO)?
 
@@ -108,6 +114,38 @@ timestamp com milissegundos evita colisão de nomes mesmo em capturas muito
 próximas. Cada arquivo é escrito primeiro como `.tmp` e só então renomeado para
 `.jpg` de forma atômica — assim, o serviço externo que consome os arquivos nunca
 enxerga um `.jpg` parcialmente escrito.
+
+## Stream ao vivo (HTTP)
+
+Além das capturas periódicas em disco, o serviço expõe a imagem ao vivo da
+câmera na porta de healthcheck (`health_port`):
+
+| Endpoint  | Descrição                                                                 |
+|-----------|-----------------------------------------------------------------------------|
+| `/stream` | Stream bruto `multipart/x-mixed-replace` (MJPEG) — para embutir em `<img src="/stream">` ou consumir direto (ex: `ffplay`, VLC). |
+| `/live`   | Página HTML mínima com `<img src="/stream">`, pronta pra abrir no navegador. |
+
+```bash
+# no navegador
+http://<host>:8080/live
+
+# ou embutido em outra página
+<img src="http://<host>:8080/stream">
+```
+
+**Como funciona:** ao primeiro cliente conectar em `/stream` ou `/live`, o
+serviço inicia **um único** processo `ffmpeg` persistente (conexão RTSP própria,
+separada da captura periódica), convertendo a stream para MJPEG e replicando os
+frames para todos os viewers conectados simultaneamente. Esse processo é
+encerrado automaticamente assim que o último viewer desconecta — a câmera não
+fica com uma conexão de stream aberta sem ninguém assistindo.
+
+> **Atenção:** isso abre uma **segunda conexão RTSP** com a câmera, concorrente
+> com a captura periódica. Câmeras baratas que só aceitam uma sessão RTSP
+> simultânea podem apresentar falhas intermitentes (tanto na captura periódica
+> quanto no stream) enquanto o stream ao vivo estiver sendo assistido. Se isso
+> acontecer, evite deixar `/live` aberto continuamente — use-o para diagnóstico
+> pontual, não como visualização permanente.
 
 ## Makefile
 

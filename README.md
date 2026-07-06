@@ -19,7 +19,7 @@ seatbelt-capture/
 ├── capture/capture.go    # laço de captura RTSP via ffmpeg + reconexão com backoff
 ├── storage/storage.go    # limpeza automática de arquivos expirados (retenção)
 ├── health/health.go      # servidor HTTP com os endpoints /healthz, /stream e /live
-├── stream/stream.go      # stream MJPEG ao vivo via ffmpeg persistente compartilhado
+├── stream/stream.go      # stream ao vivo via ffmpeg -c copy (remux H.264, sem recodificar)
 ├── go.mod
 ├── Makefile              # build, run, test, docker-build, docker-run, etc.
 ├── config.json.example   # modelo de configuração (copie para config.json)
@@ -117,35 +117,40 @@ enxerga um `.jpg` parcialmente escrito.
 
 ## Stream ao vivo (HTTP)
 
-Além das capturas periódicas em disco, o serviço expõe a imagem ao vivo da
+Além das capturas periódicas em disco, o serviço expõe o vídeo ao vivo da
 câmera na porta de healthcheck (`health_port`):
 
 | Endpoint  | Descrição                                                                 |
 |-----------|-----------------------------------------------------------------------------|
-| `/stream` | Stream bruto `multipart/x-mixed-replace` (MJPEG) — para embutir em `<img src="/stream">` ou consumir direto (ex: `ffplay`, VLC). |
-| `/live`   | Página HTML mínima com `<img src="/stream">`, pronta pra abrir no navegador. |
+| `/stream` | MP4 fragmentado (H.264 remuxado, sem recodificação) — para `<video src="/stream">` ou consumir direto (ex: `ffplay`, VLC). |
+| `/live`   | Página HTML mínima com `<video src="/stream">`, pronta pra abrir no navegador. |
 
 ```bash
 # no navegador
 http://<host>:8080/live
 
 # ou embutido em outra página
-<img src="http://<host>:8080/stream">
+<video src="http://<host>:8080/stream" autoplay muted controls></video>
 ```
 
-**Como funciona:** ao primeiro cliente conectar em `/stream` ou `/live`, o
-serviço inicia **um único** processo `ffmpeg` persistente (conexão RTSP própria,
-separada da captura periódica), convertendo a stream para MJPEG e replicando os
-frames para todos os viewers conectados simultaneamente. Esse processo é
-encerrado automaticamente assim que o último viewer desconecta — a câmera não
-fica com uma conexão de stream aberta sem ninguém assistindo.
+**Como funciona:** cada conexão em `/stream` (ou `/live`) abre sua própria
+conexão RTSP com a câmera e roda `ffmpeg -c copy` — ou seja, **remuxa** o H.264
+já codificado pela câmera direto para um container MP4 fragmentado, sem
+decodificar nem recodificar nada. Isso mantém o custo de CPU desprezível e a
+latência mínima (só o overhead de rede + GOP), ao contrário de uma conversão
+para MJPEG, que exige decodificar e recodificar cada frame e tende a acumular
+atraso crescente em hardware mais limitado. O processo é encerrado assim que o
+cliente desconecta.
 
-> **Atenção:** isso abre uma **segunda conexão RTSP** com a câmera, concorrente
-> com a captura periódica. Câmeras baratas que só aceitam uma sessão RTSP
-> simultânea podem apresentar falhas intermitentes (tanto na captura periódica
-> quanto no stream) enquanto o stream ao vivo estiver sendo assistido. Se isso
-> acontecer, evite deixar `/live` aberto continuamente — use-o para diagnóstico
-> pontual, não como visualização permanente.
+> **Requisito:** só funciona bem no navegador se a câmera gravar em **H.264**
+> (não H.265/HEVC, que a maioria dos navegadores não decodifica nativamente).
+
+> **Atenção:** cada viewer conectado abre **sua própria conexão RTSP** com a
+> câmera, além da já usada pela captura periódica. Câmeras baratas que só
+> aceitam uma sessão RTSP simultânea podem apresentar falhas intermitentes
+> (tanto na captura periódica quanto no stream) com mais de um viewer
+> conectado ao mesmo tempo. Use `/live` para diagnóstico pontual, evitando
+> múltiplos viewers simultâneos nesses casos.
 
 ## Makefile
 

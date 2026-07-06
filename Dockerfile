@@ -28,11 +28,9 @@ RUN mkdir -p /app/captures && chown -R app:app /app
 
 USER app
 
-ENV OUTPUT_DIR=/app/captures \
-    HEALTH_PORT=8080
-
 EXPOSE 8080
 
+# config.json é obrigatório e deve ser montado em runtime (ex: -v $(pwd)/config.json:/app/config.json:ro)
 VOLUME ["/app/captures"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

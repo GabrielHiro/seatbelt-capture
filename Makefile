@@ -5,15 +5,13 @@ BINARY_NAME := seatbelt-capture
 IMAGE_NAME  := seatbelt-capture
 IMAGE_TAG   := latest
 
-# NÃO usamos `include .env` aqui: o parser do Make trata "$" como início de uma
-# variável (ex: "$@") em qualquer arquivo incluído, o que corrompe silenciosamente
-# senhas de câmera que contenham "$" (comum em senhas geradas). Por isso HEALTH_PORT
-# e OUTPUT_DIR são extraídos do .env via `grep`/`cut` (que não interpretam "$"), e o
-# target `run` carrega o .env inteiro por conta própria, direto no shell da recipe.
-HEALTH_PORT := $(shell grep -E '^HEALTH_PORT=' .env 2>/dev/null | tail -1 | cut -d= -f2-)
+# HEALTH_PORT e OUTPUT_DIR são extraídos de config.json (via grep/sed, para não
+# depender de `jq` estar instalado) só para uso interno destes targets (ex: montar
+# a porta certa no docker-run). O binário em si lê o config.json inteiro sozinho.
+HEALTH_PORT := $(shell grep -E '"health_port"' config.json 2>/dev/null | grep -oE '[0-9]+')
 HEALTH_PORT := $(if $(HEALTH_PORT),$(HEALTH_PORT),8080)
 
-OUTPUT_DIR := $(shell grep -E '^OUTPUT_DIR=' .env 2>/dev/null | tail -1 | cut -d= -f2-)
+OUTPUT_DIR := $(shell grep -E '"output_dir"' config.json 2>/dev/null | sed -E 's/.*"output_dir"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/')
 OUTPUT_DIR := $(if $(OUTPUT_DIR),$(OUTPUT_DIR),./captures)
 
 .DEFAULT_GOAL := help
@@ -28,10 +26,7 @@ help: ## Lista os comandos disponíveis
 build: ## Compila o binário (sem CGO)
 	CGO_ENABLED=0 go build -ldflags="-s -w" -o $(BINARY_NAME) .
 
-run: build check-ffmpeg ## Compila e executa o serviço localmente (usa variáveis do .env, se existir)
-	@if [ -f .env ]; then \
-		export $$(grep -vE '^[[:space:]]*(#|$$)' .env | xargs); \
-	fi; \
+run: build check-ffmpeg ## Compila e executa o serviço localmente (lê config.json)
 	./$(BINARY_NAME)
 
 test: ## Executa os testes
@@ -61,10 +56,10 @@ healthz: ## Consulta o endpoint /healthz do serviço rodando localmente
 docker-build: ## Constrói a imagem Docker
 	docker build -t $(IMAGE_NAME):$(IMAGE_TAG) .
 
-docker-run: ## Sobe o container em background (requer .env; veja .env.example)
+docker-run: ## Sobe o container em background (requer config.json; veja config.json.example)
 	docker run -d \
 		--name $(BINARY_NAME) \
-		--env-file .env \
+		-v $(CURDIR)/config.json:/app/config.json:ro \
 		-p $(HEALTH_PORT):$(HEALTH_PORT) \
 		-v $(CURDIR)/captures:/app/captures \
 		$(IMAGE_NAME):$(IMAGE_TAG)

@@ -1,5 +1,5 @@
 # Configuração local com credenciais reais — nunca commitar
-.env
+config.json
 
 # Binário compilado
 /seatbelt-capture

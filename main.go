@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -23,7 +24,10 @@ import (
 )
 
 func main() {
-	cfg, err := config.Load()
+	caminhoConfig := flag.String("config", "config.json", "caminho para o arquivo de configuração JSON")
+	flag.Parse()
+
+	cfg, err := config.Load(*caminhoConfig)
 	if err != nil {
 		slog.Error("erro ao carregar configuração", "erro", err)
 		os.Exit(1)

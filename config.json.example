@@ -1,0 +1,8 @@
+{
+  "rtsp_url": "rtsp://usuario:senha@host:porta/caminho",
+  "capture_interval_sec": 5,
+  "output_dir": "./captures",
+  "retention_hours": 24,
+  "log_level": "info",
+  "health_port": 8080
+}
